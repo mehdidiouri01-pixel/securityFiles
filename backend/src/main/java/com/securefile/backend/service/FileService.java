@@ -22,7 +22,7 @@ public class FileService {
 
     private final FileRepository fileRepository;
     private final MinioService minioService;
-    private final ClamAVService clamAVService;
+    private final ScanService scanService;
 
     public FileDto uploadFile(MultipartFile file) throws Exception {
         // 1. Générer un nom unique pour le stockage
@@ -42,47 +42,9 @@ public class FileService {
         fileRepository.save(entity);
 
         // 4. Lancer le scan en arrière-plan
-        scanFileAsync(entity);
+        scanService.scanFileAsync(entity);
 
         return FileDto.fromEntity(entity);
-    }
-
-    @Async
-    public void scanFileAsync(FileEntity entity) {
-        try {
-            // Passer en statut SCANNING
-            entity.setScanStatus(FileEntity.ScanStatus.SCANNING);
-            fileRepository.save(entity);
-
-            // Récupérer le fichier depuis MinIO
-            InputStream inputStream = minioService.downloadFile(entity.getStoredFilename());
-
-            // Scanner avec ClamAV
-            String result = clamAVService.scanFile(inputStream);
-            entity.setScannedAt(LocalDateTime.now());
-            entity.setScanResult(result);
-
-            // Mettre à jour le statut selon le résultat
-            if (clamAVService.isClean(result)) {
-                entity.setScanStatus(FileEntity.ScanStatus.CLEAN);
-                log.info("Fichier CLEAN : {}", entity.getOriginalFilename());
-            } else if (clamAVService.isInfected(result)) {
-                entity.setScanStatus(FileEntity.ScanStatus.INFECTED);
-                // Supprimer le fichier infecté de MinIO
-                minioService.deleteFile(entity.getStoredFilename());
-                log.warn("Fichier INFECTÉ supprimé : {}", entity.getOriginalFilename());
-            } else {
-                entity.setScanStatus(FileEntity.ScanStatus.ERROR);
-                log.error("Erreur scan : {}", entity.getOriginalFilename());
-            }
-
-            fileRepository.save(entity);
-
-        } catch (Exception e) {
-            log.error("Erreur lors du scan : {}", e.getMessage());
-            entity.setScanStatus(FileEntity.ScanStatus.ERROR);
-            fileRepository.save(entity);
-        }
     }
 
     public InputStream downloadFile(String id) throws Exception {

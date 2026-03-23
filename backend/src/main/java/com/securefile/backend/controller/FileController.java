@@ -1,6 +1,7 @@
 package com.securefile.backend.controller;
 
 import com.securefile.backend.dto.FileDto;
+import com.securefile.backend.model.FileEntity;
 import com.securefile.backend.service.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,20 +51,43 @@ public class FileController {
     }
 
     @GetMapping("/{id}/download")
-    public ResponseEntity<InputStreamResource> downloadFile(@PathVariable String id) {
+    public ResponseEntity<?> downloadFile(@PathVariable String id) {
         try {
             FileDto dto = fileService.getFileById(id);
-            InputStream inputStream = fileService.downloadFile(id);
 
+            // Fichier en attente ou en cours de scan
+            if (dto.scanStatus() == FileEntity.ScanStatus.PENDING ||
+                    dto.scanStatus() == FileEntity.ScanStatus.SCANNING) {
+                return ResponseEntity
+                        .status(HttpStatus.ACCEPTED)
+                        .body("Fichier en cours d'analyse, veuillez réessayer dans quelques instants.");
+            }
+
+            // Fichier infecté
+            if (dto.scanStatus() == FileEntity.ScanStatus.INFECTED) {
+                return ResponseEntity
+                        .status(HttpStatus.FORBIDDEN)
+                        .body("Fichier rejeté — virus détecté.");
+            }
+
+            // Erreur de scan
+            if (dto.scanStatus() == FileEntity.ScanStatus.ERROR) {
+                return ResponseEntity
+                        .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body("Erreur lors de l'analyse du fichier.");
+            }
+
+            // Fichier CLEAN — téléchargement autorisé
+            InputStream inputStream = fileService.downloadFile(id);
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION,
-                            "attachment; filename=\"" + dto.getOriginalFilename() + "\"")
-                    .contentType(MediaType.parseMediaType(dto.getContentType()))
+                            "attachment; filename=\"" + dto.originalFilename() + "\"")
+                    .contentType(MediaType.parseMediaType(dto.contentType()))
                     .body(new InputStreamResource(inputStream));
 
         } catch (Exception e) {
             log.error("Erreur download : {}", e.getMessage());
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            return ResponseEntity.notFound().build();
         }
     }
 }

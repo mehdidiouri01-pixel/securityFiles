@@ -1,7 +1,7 @@
 package com.securefile.backend.service;
 
+import com.securefile.backend.config.ClamavProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -15,22 +15,25 @@ import java.net.Socket;
 @Slf4j
 public class ClamAVService {
 
-    @Value("${clamav.host}")
-    private String host;
+    private final ClamavProperties properties;
 
-    @Value("${clamav.port}")
-    private int port;
+    public ClamAVService(ClamavProperties properties) {
+        this.properties = properties;
+    }
 
     private static final int CHUNK_SIZE = 2048;
 
     public String scanFile(InputStream inputStream) {
-        try (Socket socket = new Socket(host, port)) {
+        try (Socket socket = new Socket()) {
+    socket.connect(
+        new java.net.InetSocketAddress(properties.host(), properties.port()),
+        properties.timeout()
+    );
+    socket.setSoTimeout(properties.timeout());
             OutputStream out = socket.getOutputStream();
 
-            // Commande INSTREAM de ClamAV
             out.write("zINSTREAM\0".getBytes());
 
-            // Envoi du fichier en chunks
             byte[] buffer = new byte[CHUNK_SIZE];
             int read;
             while ((read = inputStream.read(buffer)) != -1) {
@@ -39,11 +42,9 @@ public class ClamAVService {
                 out.write(buffer, 0, read);
             }
 
-            // Fin de stream
             out.write(new byte[]{0, 0, 0, 0});
             out.flush();
 
-            // Lecture de la réponse
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(socket.getInputStream())
             );
